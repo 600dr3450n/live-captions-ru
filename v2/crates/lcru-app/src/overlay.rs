@@ -1,11 +1,12 @@
 //! Отрисовка оверлея субтитров: подложка со скруглением и текст с обводкой.
 //!
-//! В egui 0.38 у текста нет штриховой обводки, поэтому обводка делается
-//! несколькими проходами глифа по окружности радиуса толщины, а основной
-//! текст рисуется поверх. Для толщины до 3 px разница с настоящим контуром
-//! не видна; на больших значениях контур скругляется - это известное место.
+//! Слои текста, как в 1.0.2: готовые слова тусклее (history_transparency),
+//! текущее предложение ярче, потоковый хвост тусклее (tail_transparency).
+//! Обводки текста в egui 0.38 нет, поэтому она делается несколькими проходами
+//! глифа по окружности радиуса толщины, а основной текст рисуется поверх.
 
-use eframe::egui::{self, Color32, FontId};
+use crate::caption::Caption;
+use eframe::egui::{self, Color32, FontFamily, FontId};
 use lcru_config::Settings;
 
 fn parse_hex(hex: &str, alpha_pct: i32) -> Color32 {
@@ -20,7 +21,12 @@ fn parse_hex(hex: &str, alpha_pct: i32) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, bl, a)
 }
 
-pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, text: &str) {
+fn with_layer(rgba: Color32, layer_pct: i32) -> Color32 {
+    let a = rgba.a() as f32 * (100 - layer_pct.clamp(0, 100)) as f32 / 100.0;
+    Color32::from_rgba_unmultiplied(rgba.r(), rgba.g(), rgba.b(), a.round() as u8)
+}
+
+pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, caption: &Caption) {
     let a = &settings.appearance;
     let rect = ui.max_rect();
 
@@ -30,24 +36,75 @@ pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, text: &str) {
         ui.painter().rect_filled(rect, radius, bg);
     }
 
-    let shown = if a.uppercase { text.to_uppercase() } else { text.to_string() };
+    if caption.is_empty() {
+        return;
+    }
+
     let size = a.font_size_px.clamp(10, 120) as f32;
-    let font_id = FontId::new(size, egui::FontFamily::Proportional);
-    let colour = parse_hex(&a.text_color, a.text_transparency);
+    let font_id = FontId::new(size, FontFamily::Proportional);
+
+    let base = parse_hex(&a.text_color, a.text_transparency);
+    let history = with_layer(base, a.history_transparency);
+    let tail_colour = with_layer(base, a.tail_transparency);
+
+    // последнее слово текущего предложения подсвечивается, пока свежее
+    let fresh = caption
+        .changed_at
+        .map(|t| t.elapsed().as_secs_f32() <= settings.behaviour.highlight_seconds.max(0.0))
+        .unwrap_or(false);
+
     let pad_x = a.padding_x.max(0) as f32;
     let pad_y = a.padding_y.max(0) as f32;
     let wrap_width = (rect.width() - 2.0 * pad_x).max(40.0);
+    let max_lines = settings.geometry.max_lines.clamp(1, 20) as usize;
 
-    let make_job = |colour: Color32| {
+    // слова в порядке вывода со своим цветом
+    let mut items: Vec<(String, Color32)> = Vec::new();
+    for w in caption.committed.iter() {
+        items.push((w.text.clone(), history));
+    }
+    let total_current = caption.open.len() + caption.tail.len();
+    for (i, w) in caption.open.iter().chain(caption.tail.iter()).enumerate() {
+        let is_last = i + 1 == total_current;
+        let is_tail = i >= caption.open.len();
+        let colour = if is_last && fresh {
+            base
+        } else if is_tail {
+            tail_colour
+        } else {
+            base
+        };
+        items.push((w.text.clone(), colour));
+    }
+
+    let show = |text: &String| -> String {
+        if a.uppercase { text.to_uppercase() } else { text.clone() }
+    };
+
+    let build = |slice: &[(String, Color32)], colour_override: Option<Color32>| -> egui::text::LayoutJob {
         let mut job = egui::text::LayoutJob::default();
         job.wrap.max_width = wrap_width;
-        job.append(
-            &shown,
-            0.0,
-            egui::TextFormat { font_id: font_id.clone(), color: colour, ..Default::default() },
-        );
+        for (text, colour) in slice {
+            let colour = colour_override.unwrap_or(*colour);
+            let fmt = |c: Color32| egui::TextFormat {
+                font_id: font_id.clone(),
+                color: c,
+                extra_letter_spacing: a.letter_spacing,
+                ..Default::default()
+            };
+            job.append(&show(text), 0.0, fmt(colour));
+            job.append(" ", 0.0, fmt(colour));
+        }
         job
     };
+
+    // отрезаем начало, пока текст не влезет в max_lines
+    let mut start = 0usize;
+    let mut galley = ui.painter().layout_job(build(&items, None));
+    while galley.rows.len() > max_lines && start + 1 < items.len() {
+        start += 1;
+        galley = ui.painter().layout_job(build(&items[start..], None));
+    }
 
     let origin = rect.left_top() + egui::vec2(pad_x, pad_y);
 
@@ -55,14 +112,13 @@ pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, text: &str) {
         let outline_colour = parse_hex(&a.outline_color, a.outline_transparency);
         let r = a.outline_width.clamp(0.0, 8.0);
         let steps = 12usize;
-        let galley_outline = ui.painter().layout_job(make_job(outline_colour));
+        let outline_galley = ui.painter().layout_job(build(&items[start..], Some(outline_colour)));
         for i in 0..steps {
             let ang = std::f32::consts::TAU * (i as f32) / (steps as f32);
             let off = egui::vec2(ang.cos() * r, ang.sin() * r);
-            ui.painter().galley(origin + off, galley_outline.clone(), outline_colour);
+            ui.painter().galley(origin + off, outline_galley.clone(), outline_colour);
         }
     }
 
-    let galley = ui.painter().layout_job(make_job(colour));
-    ui.painter().galley(origin, galley, colour);
+    ui.painter().galley(origin, galley, base);
 }

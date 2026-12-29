@@ -1,0 +1,8 @@
+[package]
+name = "lcru-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tinyasr = { workspace = true }
