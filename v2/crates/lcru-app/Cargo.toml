@@ -1,0 +1,19 @@
+[package]
+name = "lcru-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "LiveCaptionsRU"
+path = "src/main.rs"
+
+[dependencies]
+lcru-config = { path = "../lcru-config" }
+eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+tray-icon = "0.29"
