@@ -40,7 +40,7 @@ pub fn list_devices() -> Vec<String> {
         let enumerator = DeviceEnumerator::new()?;
         let collection: DeviceCollection = enumerator.get_device_collection(Direction::Render)?;
         let mut names = Vec::new();
-        for dev in collection.into_iter() {
+        for dev in collection.into_iter().flatten() {
             if let Ok(name) = dev.get_friendlyname() {
                 names.push(name);
             }
@@ -62,37 +62,54 @@ pub fn list_devices() -> Vec<String> {
 /// Отдаёт в канал куски по 16 кГц моно float.
 #[cfg(windows)]
 pub fn start_capture(device: String, tx: Sender<Vec<f32>>) -> Result<CaptureHandle, String> {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc::channel;
     use std::sync::Arc;
     use std::thread;
-    use wasapi::*;
+    use std::time::Duration;
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_copy = stop.clone();
-
-    // Проверяем устройство сразу в текущем потоке, чтобы вернуть ошибку пользователю.
-    let device = resolve_device(&device)?;
-    let name = device.get_friendlyname().unwrap_or_else(|_| "?".into());
+    // WASAPI-объекты не Send, поэтому устройство ищется уже внутри потока захвата,
+    // а о готовности (или ошибке) поток сообщает сюда.
+    let (ready_tx, ready_rx) = channel::<Result<(), String>>();
 
     let handle = thread::Builder::new()
         .name("lcru-capture".into())
         .spawn(move || {
-            if let Err(e) = capture_loop(device, stop_copy, tx) {
+            // COM должен быть поднят в этом потоке до любых обращений к WASAPI,
+            // включая перечисление устройств.
+            if let Err(e) = windows_core::init_mta() {
+                let _ = ready_tx.send(Err(format!("COM: {e}")));
+                return;
+            }
+            let device = match resolve_device(&device) {
+                Ok(d) => d,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(e));
+                    return;
+                }
+            };
+            if let Err(e) = capture_loop(device, stop_copy, tx, ready_tx) {
                 eprintln!("захват остановлен: {e}");
             }
         })
         .map_err(|e| e.to_string())?;
-    let _ = name;
-    Ok(CaptureHandle { stop, thread: Some(handle) })
+
+    match ready_rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(Ok(())) => Ok(CaptureHandle { stop, thread: Some(handle) }),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Ok(CaptureHandle { stop, thread: Some(handle) }),
+    }
 }
 
 #[cfg(windows)]
-fn resolve_device(name: &str) -> Result<Device, String> {
+fn resolve_device(name: &str) -> Result<wasapi::Device, String> {
     use wasapi::{DeviceEnumerator, Direction};
     let enumerator = DeviceEnumerator::new().map_err(|e| format!("перечисление устройств: {e}"))?;
     if !name.trim().is_empty() {
         if let Ok(collection) = enumerator.get_device_collection(Direction::Render) {
-            for dev in collection.into_iter() {
+            for dev in collection.into_iter().flatten() {
                 if let Ok(friendly) = dev.get_friendlyname() {
                     if friendly.contains(name.trim()) {
                         return Ok(dev);
@@ -111,21 +128,23 @@ fn capture_loop(
     device: wasapi::Device,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     tx: Sender<Vec<f32>>,
+    ready: std::sync::mpsc::Sender<Result<(), String>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use wasapi::*;
 
-    windows_core::init_mta()?;
     let mut audio_client = device.get_iaudioclient()?;
     let (_def_time, min_time) = audio_client.get_device_period()?;
     // Просим 48 кГц стерео float: WASAPI сам приведёт к этому формату (autoconvert).
     let format = WaveFormat::new(32, 32, SampleType::Float, 48_000, 2, None);
     let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: min_time };
-    audio_client.initialize_client(&format, Direction::Render, mode, None)?;
+    // устройство вывода + Direction::Capture = loopback-захват (так требует wasapi)
+    audio_client.initialize_client(&format, Direction::Capture, mode, None)?;
     let h_event = audio_client.set_get_eventhandle()?;
     let capture = audio_client.get_audiocaptureclient()?;
     audio_client.start_stream()?;
+    let _ = ready.send(Ok(()));
 
-    let mut queue: Vec<u8> = Vec::with_capacity(48_000 * 8);
+    let mut queue: std::collections::VecDeque<u8> = std::collections::VecDeque::with_capacity(48_000 * 8);
     let mut stereo: Vec<f32> = Vec::new();
     let mut mono: Vec<f32> = Vec::new();
     let mut resampler = Resampler::new(48_000, TARGET_RATE);
@@ -141,6 +160,7 @@ fn capture_loop(
         stereo.clear();
         stereo.extend(
             queue
+                .make_contiguous()
                 .chunks_exact(4)
                 .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
         );

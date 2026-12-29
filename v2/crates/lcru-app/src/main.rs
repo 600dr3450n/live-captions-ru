@@ -109,7 +109,8 @@ impl eframe::App for App {
                 _ => {}
             }
             if let Some(window) = frame.winit_window() {
-                if let winit::raw_window_handle::RawWindowHandle::Win32(h) = window.window_handle().as_raw() {
+                use winit::raw_window_handle::HasWindowHandle;
+                if let winit::raw_window_handle::RawWindowHandle::Win32(h) = window.window_handle().unwrap().as_raw() {
                     // клики проходят сквозь плашку, пока открыто окно настроек — там нужен ввод
                     win::set_click_through(h.hwnd.get() as isize, !self.settings_open);
                 }
@@ -192,7 +193,10 @@ fn main() -> eframe::Result<()> {
     }
 
     let options = eframe::NativeOptions {
-        renderer: eframe::Renderer::Glow,
+        renderer: match std::env::var("LCRU_RENDERER").as_deref() {
+            Ok("glow") => eframe::Renderer::Glow,
+            _ => eframe::Renderer::Wgpu,
+        },
         viewport: egui::ViewportBuilder::default()
             .with_transparent(true)
             .with_decorations(false)

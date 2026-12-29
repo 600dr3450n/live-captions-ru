@@ -20,10 +20,12 @@ pub fn single_instance() -> Option<SingleInstance> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
     use windows::Win32::System::Threading::CreateMutexW;
+    #[allow(unused_imports)]
+    use windows::Win32::Foundation::HANDLE;
 
     let name: Vec<u16> = "Local\\LiveCaptionsRU-single\0".encode_utf16().collect();
     unsafe {
-        let handle = CreateMutexW(None, None, PCWSTR(name.as_ptr()));
+        let handle = CreateMutexW(None, false, PCWSTR(name.as_ptr()));
         if handle.is_err() {
             return None;
         }
@@ -144,13 +146,14 @@ fn load_icon(path: &std::path::Path) -> Option<tray_icon::Icon> {
     let bytes = std::fs::read(path).ok()?;
     let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()];
+    let mut buf = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
+    let size = (info.line_size * info.height as usize).min(buf.len());
     let rgba = match info.color_type {
-        png::ColorType::Rgba => buf[..info.buffer_size()].to_vec(),
+        png::ColorType::Rgba => buf[..size].to_vec(),
         _ => {
-            let mut out = Vec::with_capacity(info.buffer_size() / 3 * 4);
-            for chunk in buf[..info.buffer_size()].chunks_exact(3) {
+            let mut out = Vec::with_capacity(size / 3 * 4);
+            for chunk in buf[..size].chunks_exact(3) {
                 out.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
             }
             out
