@@ -60,6 +60,38 @@ fn init_logging() {
     };
 }
 
+/// Шрифты из `assets/fonts`: Roboto (обычный) и полужирный отдельным семейством.
+fn install_fonts(ctx: &egui::Context) {
+    let mut dir = std::env::current_exe().unwrap_or_default();
+    dir.pop();
+    dir.push("assets");
+    dir.push("fonts");
+    let read = |name: &str| std::fs::read(dir.join(name)).ok();
+
+    let mut fonts = egui::FontDefinitions::default();
+    let mut any = false;
+    if let Some(bytes) = read("Roboto-Regular.ttf") {
+        fonts.font_data.insert("roboto".into(), egui::FontData::from_owned(bytes).into());
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "roboto".into());
+        any = true;
+    }
+    if let Some(bytes) = read("Roboto-Bold.ttf") {
+        fonts.font_data.insert("roboto-bold".into(), egui::FontData::from_owned(bytes).into());
+        fonts.families.insert(
+            egui::FontFamily::Name("bold".into()),
+            vec!["roboto-bold".into(), "roboto".into()],
+        );
+        any = true;
+    }
+    if any {
+        ctx.set_fonts(fonts);
+    }
+}
+
 struct App {
     visible: bool,
     settings: Arc<Mutex<SettingsShared>>,
@@ -71,7 +103,10 @@ struct App {
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, settings: Settings, path: PathBuf) -> Self {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
+        // окно настроек — обычный светлый диалог, как в 1.0.2; оверлей рисуется своими цветами
+        cc.egui_ctx.set_theme(egui::ThemePreference::Light);
+        cc.egui_ctx.set_visuals(egui::Visuals::light());
+        install_fonts(&cc.egui_ctx);
 
         let settings_shared = SettingsShared::new(settings.clone(), path);
         let caption = Arc::new(Mutex::new(Caption::default()));

@@ -41,38 +41,40 @@ pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, caption: &Caption) {
     }
 
     let size = a.font_size_px.clamp(10, 120) as f32;
-    let font_id = FontId::new(size, FontFamily::Proportional);
+    // полужирное начертание — отдельное семейство шрифта (Roboto-Bold)
+    let family = if a.bold { FontFamily::Name("bold".into()) } else { FontFamily::Proportional };
+    let font_id = FontId::new(size, family);
 
     let base = parse_hex(&a.text_color, a.text_transparency);
     let history = with_layer(base, a.history_transparency);
     let tail_colour = with_layer(base, a.tail_transparency);
 
-    // последнее слово текущего предложения подсвечивается, пока свежее
-    let fresh = caption
-        .changed_at
-        .map(|t| t.elapsed().as_secs_f32() <= settings.behaviour.highlight_seconds.max(0.0))
-        .unwrap_or(false);
+    // слово остаётся ярким, пока не прошло highlight_seconds с его появления
+    let keep = settings.behaviour.highlight_seconds.max(0.0);
 
     let pad_x = a.padding_x.max(0) as f32;
     let pad_y = a.padding_y.max(0) as f32;
     let wrap_width = (rect.width() - 2.0 * pad_x).max(40.0);
     let max_lines = settings.geometry.max_lines.clamp(1, 20) as usize;
 
-    // слова в порядке вывода со своим цветом
+    // слова в порядке вывода со своим цветом: неподтверждённый хвост тусклее,
+    // остальные яркие, пока слово свежее, и потом уходят в историю
     let mut items: Vec<(String, Color32)> = Vec::new();
-    for w in caption.committed.iter() {
-        items.push((w.text.clone(), history));
-    }
-    let total_current = caption.open.len() + caption.tail.len();
-    for (i, w) in caption.open.iter().chain(caption.tail.iter()).enumerate() {
-        let is_last = i + 1 == total_current;
-        let is_tail = i >= caption.open.len();
-        let colour = if is_last && fresh {
-            base
-        } else if is_tail {
+    let committed_len = caption.committed.len();
+    let tail_start = committed_len + caption.open.len();
+    let all: Vec<&lcru_engine::Word> = caption
+        .committed
+        .iter()
+        .chain(caption.open.iter())
+        .chain(caption.tail.iter())
+        .collect();
+    for (i, w) in all.iter().enumerate() {
+        let colour = if i >= tail_start {
             tail_colour
-        } else {
+        } else if caption.age(i).map(|age| age <= keep).unwrap_or(true) {
             base
+        } else {
+            history
         };
         items.push((w.text.clone(), colour));
     }

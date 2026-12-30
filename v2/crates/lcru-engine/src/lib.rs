@@ -296,4 +296,28 @@ mod tests {
         }
         None
     }
+
+    /// Гейт-набор: тишина, шум, тон и гул не должны давать ни одного слова.
+    #[test]
+    fn gate_set_no_false_positives() {
+        let Ok(dir) = std::env::var("LCRU_GATE_SET") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        let models = load_models(&model_dir().expect("модели"), 4);
+        let files = ["silence_30s.wav", "noise_8k.wav", "hum_50hz.wav", "hiss_residual.wav", "noise_floor_50db.wav", "tone_8k.wav"];
+        let mut checked = 0usize;
+        for name in files {
+            let path = dir.join(name);
+            let Some(pcm) = read_wav_16k(&path) else { continue };
+            let mut rec = Recognizer::from_models(models, DEFAULT_LANG).expect("движок");
+            for chunk in pcm.chunks(SAMPLE_RATE as usize / 10) {
+                rec.push(chunk);
+            }
+            rec.finish();
+            let words: Vec<String> = rec.committed().iter().map(|w| w.text.clone()).collect();
+            println!("GATE {name}: words={} {}", words.len(), words.join(" "));
+            assert!(words.is_empty(), "ложное срабатывание на {name}: {}", words.join(" "));
+            checked += 1;
+        }
+        assert!(checked > 0, "гейт-набор не найден: {}", dir.display());
+    }
 }
