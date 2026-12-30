@@ -30,6 +30,21 @@ pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, caption: &Caption) {
     let a = &settings.appearance;
     let rect = ui.max_rect();
 
+    if a.shadow {
+        // простая тень: несколько полупрозрачных скруглений со сдвигом вниз
+        let steps = a.shadow_size.clamp(1, 30);
+        for i in (1..=steps).rev() {
+            let alpha = (10 + 90 / (i + 1)) as u8;
+            let grow = i as f32 * 0.8;
+            let shadow_rect = egui::Rect::from_min_max(
+                rect.min + egui::vec2(-grow, -grow * 0.4 + i as f32 * 0.6),
+                rect.max + egui::vec2(grow, grow + i as f32 * 0.6),
+            );
+            let radius = egui::CornerRadius::same(a.corner_radius.clamp(0, 60) as u8);
+            ui.painter().rect_filled(shadow_rect, radius, Color32::from_black_alpha(alpha));
+        }
+    }
+
     if a.backdrop_enabled {
         let bg = parse_hex(&a.backdrop_color, a.backdrop_transparency);
         let radius = egui::CornerRadius::same(a.corner_radius.clamp(0, 60) as u8);
@@ -83,15 +98,22 @@ pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, caption: &Caption) {
         if a.uppercase { text.to_uppercase() } else { text.clone() }
     };
 
+    let halign = match a.align.as_str() {
+        "center" => egui::Align::Center,
+        "right" => egui::Align::RIGHT,
+        _ => egui::Align::LEFT,
+    };
     let build = |slice: &[(String, Color32)], colour_override: Option<Color32>| -> egui::text::LayoutJob {
         let mut job = egui::text::LayoutJob::default();
         job.wrap.max_width = wrap_width;
+        job.halign = halign;
         for (text, colour) in slice {
             let colour = colour_override.unwrap_or(*colour);
             let fmt = |c: Color32| egui::TextFormat {
                 font_id: font_id.clone(),
                 color: c,
                 extra_letter_spacing: a.letter_spacing,
+                line_height: Some(size * a.line_spacing.max(0.8)),
                 ..Default::default()
             };
             job.append(&show(text), 0.0, fmt(colour));
@@ -108,7 +130,14 @@ pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, caption: &Caption) {
         galley = ui.painter().layout_job(build(&items[start..], None));
     }
 
-    let origin = rect.left_top() + egui::vec2(pad_x, pad_y);
+    let origin = egui::pos2(
+        match a.align.as_str() {
+            "center" => rect.center().x,
+            "right" => rect.right() - pad_x,
+            _ => rect.left() + pad_x,
+        },
+        rect.top() + pad_y,
+    );
 
     if a.outline_enabled && a.outline_width > 0.0 {
         let outline_colour = parse_hex(&a.outline_color, a.outline_transparency);

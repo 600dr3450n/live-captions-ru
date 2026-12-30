@@ -18,11 +18,14 @@ pub struct UiRequests {
     pub reset: bool,
     pub open_log: bool,
     pub close: bool,
+    /// «Запомнить положение окна»: главное окно снимет свою позицию и запишет как своё место
+    pub remember_position: bool,
 }
 
 pub struct SettingsUi {
     pub open: bool,
     pub page: usize,
+    pub edit_position: bool,
     pub devices: Vec<String>,
     pub monitors: Vec<MonitorInfo>,
     pub devices_loaded: bool,
@@ -33,6 +36,7 @@ impl Default for SettingsUi {
         Self {
             open: false,
             page: 0,
+            edit_position: false,
             devices: Vec::new(),
             monitors: Vec::new(),
             devices_loaded: false,
@@ -236,6 +240,24 @@ impl SettingsUi {
         req.changed |= ui
             .checkbox(&mut s.geometry.avoid_taskbar, "Не залезать на панель задач")
             .changed();
+        if ui
+            .button("Запомнить положение окна")
+            .on_hover_text("Ставит плашку туда, где она сейчас, и запоминает это место")
+            .clicked()
+        {
+            req.remember_position = true;
+        }
+        {
+            let mut edit = self.edit_position;
+            if ui
+                .checkbox(&mut edit, "Перетаскивать плашку мышью")
+                .on_hover_text("Плашка перестаёт быть сквозной, её можно двигать мышью; место запомнится")
+                .changed()
+            {
+                self.edit_position = edit;
+                req.remember_position = true;
+            }
+        }
 
         ui.add_space(10.0);
         ui.heading("Анимация");
@@ -337,6 +359,9 @@ pub struct SettingsShared {
     pub ui: SettingsUi,
     pub open: bool,
     pub geometry_dirty: bool,
+    pub remember_position: bool,
+    /// режим перетаскивания плашки мышью
+    pub edit_position: bool,
 }
 
 impl SettingsShared {
@@ -348,6 +373,8 @@ impl SettingsShared {
             ui: SettingsUi::default(),
             open: false,
             geometry_dirty: false,
+            remember_position: false,
+            edit_position: false,
         }))
     }
 }
@@ -365,9 +392,11 @@ pub fn spawn_viewport(ctx: &egui::Context, shared: Arc<Mutex<SettingsShared>>) {
             shared.lock().unwrap().open = false;
         }
         let mut st = shared.lock().unwrap();
-        let SettingsShared { settings, path, status, ui: sui, geometry_dirty, open } = &mut *st;
+        let SettingsShared { settings, path, status, ui: sui, geometry_dirty, open, remember_position, edit_position: _ } = &mut *st;
+        // панель со штатной светлой заливкой: прозрачного фона у окна нет
+        let fill = ui.visuals().panel_fill;
         let req = egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.inner_margin(10.0))
+            .frame(egui::Frame::new().fill(fill).inner_margin(10.0))
             .show(ui, |ui| sui.draw_page(ui, settings, status))
             .inner;
         if req.save {
@@ -389,6 +418,9 @@ pub fn spawn_viewport(ctx: &egui::Context, shared: Arc<Mutex<SettingsShared>>) {
             let _ = std::process::Command::new("notepad").arg(dir).spawn();
             #[cfg(not(windows))]
             let _ = dir;
+        }
+        if req.remember_position {
+            *remember_position = true;
         }
         if req.changed {
             *geometry_dirty = true;

@@ -61,7 +61,7 @@ pub fn set_autostart(enabled: bool, exe: &std::path::Path) {
         KEY_SET_VALUE, REG_SZ,
     };
     let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run\0".encode_utf16().collect();
-    let value: Vec<u16> = "LiveCaptionsRU\0".encode_utf16().collect();
+    let value: Vec<u16> = "Live Captions RU\0".encode_utf16().collect();
     unsafe {
         let mut key = HKEY::default();
         if RegOpenKeyExW(HKEY_CURRENT_USER, windows::core::PCWSTR(subkey.as_ptr()), Some(0), KEY_SET_VALUE, &mut key)

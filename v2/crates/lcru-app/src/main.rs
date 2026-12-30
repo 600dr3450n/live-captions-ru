@@ -210,24 +210,43 @@ impl eframe::App for App {
                 }
                 _ => {}
             }
+        }
+
+        let (settings, settings_open, dirty, editing) = {
+            let st = self.settings.lock().unwrap();
+            (st.settings.clone(), st.open, st.geometry_dirty, st.ui.edit_position)
+        };
+
+        #[cfg(windows)]
+        {
+            // плашка сквозная для мыши, кроме режима перетаскивания
             if let Some(window) = frame.winit_window() {
                 use winit::raw_window_handle::HasWindowHandle;
                 if let winit::raw_window_handle::RawWindowHandle::Win32(h) =
                     window.window_handle().unwrap().as_raw()
                 {
-                    // плашка всегда сквозная для мыши: настройки живут в отдельном окне
-                    win::set_click_through(h.hwnd.get() as isize, true);
+                    win::set_click_through(h.hwnd.get() as isize, !editing);
                 }
             }
         }
-
-        let (settings, settings_open, dirty) = {
-            let st = self.settings.lock().unwrap();
-            (st.settings.clone(), st.open, st.geometry_dirty)
-        };
         if dirty {
             self.settings.lock().unwrap().geometry_dirty = false;
             self.geometry_dirty = true;
+        }
+        // «Запомнить положение окна»: снимаем текущую позицию плашки и пишем как своё место
+        let remember = {
+            let mut st = self.settings.lock().unwrap();
+            std::mem::take(&mut st.remember_position)
+        };
+        if remember {
+            let ppp = ctx.pixels_per_point().max(0.1);
+            if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
+                let mut st = self.settings.lock().unwrap();
+                st.settings.geometry.position = "custom".into();
+                st.settings.geometry.x = (r.min.x * ppp).round() as i32;
+                st.settings.geometry.y = (r.min.y * ppp).round() as i32;
+                st.geometry_dirty = true;
+            }
         }
         if self.geometry_dirty {
             self.apply_geometry(&ctx);
@@ -250,6 +269,23 @@ impl eframe::App for App {
         if self.visible {
             let c = self.caption.lock().unwrap();
             overlay::draw_overlay(ui, &settings, &c);
+        }
+
+        // режим перетаскивания: тянем плашку мышью, место запоминается
+        if editing && self.visible {
+            let resp = ui.interact(ui.max_rect(), egui::Id::new("lcru-drag"), egui::Sense::click_and_drag());
+            if resp.drag_started() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if resp.drag_stopped() {
+                self.settings.lock().unwrap().remember_position = true;
+            }
+            ui.painter().rect_stroke(
+                ui.max_rect(),
+                4.0,
+                egui::Stroke::new(1.5, egui::Color32::from_rgb(90, 170, 255)),
+                egui::StrokeKind::Inside,
+            );
         }
 
         ctx.request_repaint_after(std::time::Duration::from_millis(100));

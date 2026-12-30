@@ -415,6 +415,31 @@ mod tests {
     }
 
     #[test]
+    fn presets_match_1_0_2() {
+        let mut s = Settings::default();
+        assert!(apply_preset(&mut s, "minimal"));
+        assert_eq!(s.appearance.font_size_px, 12);
+        assert_eq!(s.appearance.text_color, "#000000");
+        assert!(!s.appearance.backdrop_enabled);
+        assert_eq!(s.geometry.position, "custom");
+        assert_eq!(s.geometry.width_percent, 25);
+        assert_eq!(s.geometry.max_lines, 1);
+
+        assert!(apply_preset(&mut s, "contrast"));
+        assert_eq!(s.appearance.font_size_px, 40);
+        assert_eq!(s.appearance.text_color, "#7DF9FF");
+        assert_eq!(s.appearance.outline_width, 2.0);
+        assert_eq!(s.geometry.width_percent, 60);
+
+        assert!(apply_preset(&mut s, "default"));
+        assert_eq!(s.appearance.font_size_px, 24);
+        assert_eq!(s.appearance.corner_radius, 6);
+        assert_eq!(s.geometry.position, "bottom");
+
+        assert!(!apply_preset(&mut s, "нет-такого"));
+    }
+
+    #[test]
     fn roundtrip_and_quarantine() {
         let dir = std::env::temp_dir().join("lcru-config-test");
         let _ = std::fs::remove_dir_all(&dir);
