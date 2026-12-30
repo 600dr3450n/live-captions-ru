@@ -299,7 +299,12 @@ fn main() -> eframe::Result<()> {
     }
 
     let path = settings_path();
-    let settings = Settings::load_or_default(&path);
+    let mut settings = Settings::load_or_default(&path);
+    // установщик умеет сам ставить автозапуск: чекбокс должен показывать реальное состояние
+    #[cfg(windows)]
+    {
+        settings.behaviour.autostart = win::autostart_enabled();
+    }
     tracing::info!("настройки: {}", path.display());
 
     let options = eframe::NativeOptions {

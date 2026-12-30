@@ -161,3 +161,25 @@ fn load_icon(path: &std::path::Path) -> Option<tray_icon::Icon> {
     };
     tray_icon::Icon::from_rgba(rgba, info.width, info.height).ok()
 }
+
+/// Есть ли значение автозапуска в реестре (установщик мог поставить его сам).
+pub fn autostart_enabled() -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE,
+    };
+    let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run\0".encode_utf16().collect();
+    let value: Vec<u16> = "Live Captions RU\0".encode_utf16().collect();
+    unsafe {
+        let mut key = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), Some(0), KEY_QUERY_VALUE, &mut key)
+            .is_err()
+        {
+            return false;
+        }
+        let mut size: u32 = 0;
+        let found = RegQueryValueExW(key, PCWSTR(value.as_ptr()), None, None, None, Some(&mut size)).is_ok();
+        let _ = RegCloseKey(key);
+        found && size > 0
+    }
+}
