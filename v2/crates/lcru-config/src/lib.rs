@@ -249,6 +249,137 @@ pub fn app_data_dir() -> PathBuf {
     PathBuf::from(home).join(".local").join("share").join("LiveCaptionsRU")
 }
 
+// ---------------------------------------------------------------- пресеты ---
+
+/// Готовая схема оформления (перенос `app/presets.py` из 1.0.2).
+pub struct Preset {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub appearance: fn(&mut Appearance),
+    pub geometry: fn(&mut Geometry),
+}
+
+fn p_default(a: &mut Appearance) {
+    *a = Appearance {
+        font_size_px: 24,
+        bold: true,
+        italic: false,
+        uppercase: true,
+        align: "left".into(),
+        line_spacing: 1.0,
+        letter_spacing: 0.0,
+        text_color: "#FFFFFF".into(),
+        text_transparency: 0,
+        history_transparency: 40,
+        tail_transparency: 40,
+        outline_enabled: true,
+        outline_width: 1.0,
+        outline_color: "#000000".into(),
+        outline_transparency: 20,
+        backdrop_enabled: true,
+        backdrop_color: "#000000".into(),
+        backdrop_transparency: 40,
+        padding_x: 12,
+        padding_y: 12,
+        corner_radius: 6,
+        ..Appearance::default()
+    };
+}
+
+fn g_default(g: &mut Geometry) {
+    g.position = "bottom".into();
+    g.width_percent = 40;
+    g.width_px = 0;
+    g.max_lines = 2;
+}
+
+fn p_minimal(a: &mut Appearance) {
+    *a = Appearance {
+        font_size_px: 12,
+        bold: false,
+        italic: false,
+        uppercase: true,
+        align: "left".into(),
+        line_spacing: 1.0,
+        letter_spacing: 0.0,
+        text_color: "#000000".into(),
+        text_transparency: 0,
+        history_transparency: 0,
+        tail_transparency: 0,
+        outline_enabled: false,
+        outline_width: 1.0,
+        outline_color: "#8C8C8C".into(),
+        outline_transparency: 20,
+        backdrop_enabled: false,
+        backdrop_color: "#FFFFFF".into(),
+        backdrop_transparency: 40,
+        padding_x: 2,
+        padding_y: 2,
+        corner_radius: 0,
+        ..Appearance::default()
+    };
+}
+
+fn g_minimal(g: &mut Geometry) {
+    g.position = "custom".into();
+    g.width_percent = 25;
+    g.width_px = 0;
+    g.max_lines = 1;
+}
+
+fn p_contrast(a: &mut Appearance) {
+    *a = Appearance {
+        font_size_px: 40,
+        bold: true,
+        italic: false,
+        uppercase: true,
+        align: "left".into(),
+        line_spacing: 1.0,
+        letter_spacing: 0.0,
+        text_color: "#7DF9FF".into(),
+        text_transparency: 0,
+        history_transparency: 0,
+        tail_transparency: 40,
+        outline_enabled: true,
+        outline_width: 2.0,
+        outline_color: "#000000".into(),
+        outline_transparency: 20,
+        backdrop_enabled: true,
+        backdrop_color: "#000000".into(),
+        backdrop_transparency: 20,
+        padding_x: 18,
+        padding_y: 18,
+        corner_radius: 9,
+        ..Appearance::default()
+    };
+}
+
+fn g_contrast(g: &mut Geometry) {
+    g.position = "bottom".into();
+    g.width_percent = 60;
+    g.width_px = 0;
+    g.max_lines = 2;
+}
+
+pub const PRESETS: &[Preset] = &[
+    Preset { key: "default", title: "По умолчанию", appearance: p_default, geometry: g_default },
+    Preset { key: "minimal", title: "Минималистичный", appearance: p_minimal, geometry: g_minimal },
+    Preset { key: "contrast", title: "Крупный контрастный", appearance: p_contrast, geometry: g_contrast },
+];
+
+/// Применяет пресет по ключу, как `apply_style` в 1.0.2.
+pub fn apply_preset(settings: &mut Settings, key: &str) -> bool {
+    match PRESETS.iter().find(|p| p.key == key) {
+        Some(preset) => {
+            (preset.appearance)(&mut settings.appearance);
+            (preset.geometry)(&mut settings.geometry);
+            settings.validate();
+            true
+        }
+        None => false,
+    }
+}
+
 pub fn settings_path() -> PathBuf { app_data_dir().join(SETTINGS_FILE) }
 
 #[cfg(test)]
