@@ -3,7 +3,7 @@
 
 pub mod resample;
 
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::SyncSender;
 
 pub use resample::Resampler;
 
@@ -61,7 +61,7 @@ pub fn list_devices() -> Vec<String> {
 /// Запускает захват. `device` — подстрока имени устройства вывода; пустая строка = устройство по умолчанию.
 /// Отдаёт в канал куски по 16 кГц моно float.
 #[cfg(windows)]
-pub fn start_capture(device: String, tx: Sender<Vec<f32>>) -> Result<CaptureHandle, String> {
+pub fn start_capture(device: String, tx: SyncSender<Vec<f32>>) -> Result<CaptureHandle, String> {
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc::channel;
     use std::sync::Arc;
@@ -127,7 +127,7 @@ fn resolve_device(name: &str) -> Result<wasapi::Device, String> {
 fn capture_loop(
     device: wasapi::Device,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    tx: Sender<Vec<f32>>,
+    tx: SyncSender<Vec<f32>>,
     ready: std::sync::mpsc::Sender<Result<(), String>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use wasapi::*;
@@ -150,6 +150,7 @@ fn capture_loop(
     let mut resampler = Resampler::new(48_000, TARGET_RATE);
     let mut out: Vec<f32> = Vec::new();
     let mut pending: Vec<f32> = Vec::new();
+    let mut dropped: u64 = 0;
 
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
         if h_event.wait_for_event(500).is_err() {
@@ -176,9 +177,20 @@ fn capture_loop(
         // отдаём блоками по 100 мс (1600 отсчётов)
         while pending.len() >= 1600 {
             let block: Vec<f32> = pending.drain(..1600).collect();
-            if tx.send(block).is_err() {
-                audio_client.stop_stream()?;
-                return Ok(());
+            // канал ограничен: если движок не успевает, кусок отбрасывается,
+            // но захват не блокируется и память не растёт
+            match tx.try_send(block) {
+                Ok(()) => {}
+                Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                    dropped += 1;
+                    if dropped % 50 == 1 {
+                        eprintln!("движок не успевает: пропущено блоков {dropped}");
+                    }
+                }
+                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                    audio_client.stop_stream()?;
+                    return Ok(());
+                }
             }
         }
     }
@@ -188,6 +200,6 @@ fn capture_loop(
 
 /// Заглушка для не-Windows: приложение всё равно должно собираться.
 #[cfg(not(windows))]
-pub fn start_capture(_device: String, _tx: Sender<Vec<f32>>) -> Result<CaptureHandle, String> {
+pub fn start_capture(_device: String, _tx: SyncSender<Vec<f32>>) -> Result<CaptureHandle, String> {
     Err("захват системного звука реализован только под Windows".into())
 }

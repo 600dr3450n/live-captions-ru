@@ -3,6 +3,10 @@
 use lcru_engine::Word;
 use std::time::Instant;
 
+/// Сколько слов истории держим: на экране всё равно не больше нескольких строк,
+/// а держать весь текст за долгий сеанс незачем.
+pub const MAX_WORDS: usize = 400;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caption {
     /// Готовые слова законченных предложений.
@@ -43,21 +47,37 @@ impl Caption {
         self.committed.is_empty() && self.open.is_empty() && self.tail.is_empty()
     }
 
-    pub fn update(&mut self, committed: Vec<Word>, open: Vec<Word>, tail: Vec<Word>) {
+    pub fn update(&mut self, mut committed: Vec<Word>, open: Vec<Word>, tail: Vec<Word>) {
+        if committed.len() > MAX_WORDS {
+            // держим только хвост истории: старые слова всё равно не помещаются в строки
+            let extra = committed.len() - MAX_WORDS;
+            committed.drain(..extra);
+        }
         if self.committed == committed && self.open == open && self.tail == tail {
             return;
         }
         // слова, стоящие в начале списка и совпадающие по тексту, сохраняют свой возраст:
-        // так подсветка гаснет по времени, а не по перестройке списков
-        let old = self.texts().iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // возраст сохраняется у совпадающего хвоста: слова дописываются в конец,
+        // а при обрезке истории уходят из начала
+        let old: Vec<String> = self.texts().iter().map(|s| s.to_string()).collect();
+        let old_born = std::mem::take(&mut self.born);
         self.committed = committed;
         self.open = open;
         self.tail = tail;
-        let new = self.texts().iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let common = old.iter().zip(new.iter()).take_while(|(a, b)| a == b).count();
+        let new: Vec<String> = self.texts().iter().map(|s| s.to_string()).collect();
+        let mut suffix = 0usize;
+        while suffix < old.len()
+            && suffix < new.len()
+            && old[old.len() - 1 - suffix] == new[new.len() - 1 - suffix]
+        {
+            suffix += 1;
+        }
         let now = Instant::now();
-        let mut born: Vec<Instant> = self.born.iter().take(common).copied().collect();
-        born.resize(new.len(), now);
+        let mut born = vec![now; new.len()];
+        if suffix > 0 && old_born.len() >= suffix {
+            let from = old_born.len() - suffix;
+            born[new.len() - suffix..].copy_from_slice(&old_born[from..]);
+        }
         self.born = born;
         self.changed_at = Some(now);
     }

@@ -11,7 +11,7 @@ use lcru_config::{Settings, settings_path};
 use lcru_engine::Recognizer;
 use settings_ui::{SettingsShared, spawn_viewport};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 /// Каталог с моделями: переменная LCRU_MODELS, иначе `models` рядом с exe.
@@ -28,22 +28,10 @@ fn init_logging() {
     use tracing_subscriber::prelude::*;
     let dir = lcru_config::app_data_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let file = tracing_appender::rolling::Builder::new()
-        .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .filename_prefix("app")
-        .filename_suffix("log")
-        .max_log_files(5)
-        .build(&dir);
-    let (writer, guard) = match file {
-        Ok(f) => {
-            let (nb, guard) = tracing_appender::non_blocking(f);
-            (Some(nb), Some(guard))
-        }
-        Err(_) => (None, None),
-    };
-    if let Some(guard) = guard {
-        Box::leak(Box::new(guard));
-    }
+    // как в 1.0.2: один файл app.log в каталоге данных (установщик его же и удаляет)
+    let (nb, guard) = tracing_appender::non_blocking(tracing_appender::rolling::never(&dir, "app.log"));
+    Box::leak(Box::new(guard));
+    let writer = Some(nb);
     let filter = || {
         tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())
     };
@@ -97,7 +85,7 @@ struct App {
     settings: Arc<Mutex<SettingsShared>>,
     caption: Arc<Mutex<Caption>>,
     #[allow(dead_code)]
-    audio_tx: Option<Sender<Vec<f32>>>,
+    audio_tx: Option<mpsc::SyncSender<Vec<f32>>>,
     geometry_dirty: bool,
 }
 
@@ -115,7 +103,8 @@ impl App {
         let models = models_dir();
         let threads = settings.audio.threads.max(1) as usize;
 
-        let (tx, rx) = mpsc::channel::<Vec<f32>>();
+        // ограниченный канал: 120 блоков по 100 мс = 12 секунд очереди
+        let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(120);
         std::thread::Builder::new()
             .name("lcru-engine".into())
             .spawn(move || {
