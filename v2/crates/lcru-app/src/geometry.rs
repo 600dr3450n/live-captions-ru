@@ -100,7 +100,8 @@ pub fn overlay_height(settings: &lcru_config::Settings) -> i32 {
     let a = &settings.appearance;
     let line = (a.font_size_px.max(10) as f32 * a.line_spacing.max(0.8) * 1.30).ceil() as i32;
     let lines = settings.geometry.max_lines.clamp(1, 20);
-    (line * lines + 2 * a.padding_y.max(0) + 2 * (a.outline_width.ceil() as i32).max(0)).max(24)
+    let shadow = if a.shadow { a.shadow_size.clamp(1, 30) } else { 0 };
+    (line * lines + 2 * a.padding_y.max(0) + 2 * (a.outline_width.ceil() as i32).max(0) + 2 * shadow).max(24)
 }
 
 /// Считает положение и размер окна по настройкам и выбранному монитору.

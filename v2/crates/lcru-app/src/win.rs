@@ -106,8 +106,14 @@ pub fn start_tray(icon_png: Option<std::path::PathBuf>) {
                 builder = builder.with_icon(icon);
             }
             let _tray = match builder.build() {
-                Ok(t) => t,
-                Err(_) => return,
+                Ok(t) => {
+                    tracing::info!("значок в трее создан");
+                    t
+                }
+                Err(e) => {
+                    tracing::error!("значок в трее не создан: {e}");
+                    return;
+                }
             };
             let toggle_id = toggle.id().clone();
             let settings_id = settings.id().clone();
@@ -125,6 +131,7 @@ pub fn start_tray(icon_png: Option<std::path::PathBuf>) {
                     } else {
                         ACTION_NONE
                     };
+                    tracing::info!("меню трея: действие {action}");
                     TRAY_ACTION.store(action, Ordering::Relaxed);
                 }
             });

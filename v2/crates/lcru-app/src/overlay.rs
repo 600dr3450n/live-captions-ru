@@ -28,19 +28,18 @@ fn with_layer(rgba: Color32, layer_pct: i32) -> Color32 {
 
 pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, caption: &Caption) {
     let a = &settings.appearance;
-    let rect = ui.max_rect();
+    let outer = ui.max_rect();
+    // под тень окно отводит поля: сама плашка уже, а тень выходит за её край
+    let shadow = if a.shadow { a.shadow_size.clamp(1, 30) as f32 } else { 0.0 };
+    let rect = outer.shrink(shadow);
 
-    if a.shadow {
-        // простая тень: несколько полупрозрачных скруглений со сдвигом вниз
-        let steps = a.shadow_size.clamp(1, 30);
+    if shadow > 0.0 {
+        let radius = egui::CornerRadius::same(a.corner_radius.clamp(0, 60) as u8);
+        let steps = shadow as i32;
         for i in (1..=steps).rev() {
-            let alpha = (10 + 90 / (i + 1)) as u8;
-            let grow = i as f32 * 0.8;
-            let shadow_rect = egui::Rect::from_min_max(
-                rect.min + egui::vec2(-grow, -grow * 0.4 + i as f32 * 0.6),
-                rect.max + egui::vec2(grow, grow + i as f32 * 0.6),
-            );
-            let radius = egui::CornerRadius::same(a.corner_radius.clamp(0, 60) as u8);
+            let grow = i as f32;
+            let alpha = (90.0 / (i as f32 + 1.0)) as u8;
+            let shadow_rect = rect.expand(grow).translate(egui::vec2(0.0, grow * 0.35));
             ui.painter().rect_filled(shadow_rect, radius, Color32::from_black_alpha(alpha));
         }
     }
@@ -57,7 +56,12 @@ pub fn draw_overlay(ui: &mut egui::Ui, settings: &Settings, caption: &Caption) {
 
     let size = a.font_size_px.clamp(10, 120) as f32;
     // полужирное начертание — отдельное семейство шрифта (Roboto-Bold)
-    let family = if a.bold { FontFamily::Name("bold".into()) } else { FontFamily::Proportional };
+    let family = match (a.bold, a.italic) {
+        (true, true) => FontFamily::Name("bold-italic".into()),
+        (true, false) => FontFamily::Name("bold".into()),
+        (false, true) => FontFamily::Name("italic".into()),
+        (false, false) => FontFamily::Proportional,
+    };
     let font_id = FontId::new(size, family);
 
     let base = parse_hex(&a.text_color, a.text_transparency);

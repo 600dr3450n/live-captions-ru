@@ -1288,7 +1288,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lcru-app"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "eframe",
  "lcru-audio",
@@ -1306,7 +1306,7 @@ dependencies = [
 
 [[package]]
 name = "lcru-audio"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "wasapi",
  "windows-core 0.101.0",
@@ -1314,7 +1314,7 @@ dependencies = [
 
 [[package]]
 name = "lcru-config"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "lcru-engine"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "tinyasr",
 ]

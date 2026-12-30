@@ -3,7 +3,7 @@
 ; затем компилируется этот файл (iscc installer\LiveCaptionsRU.iss).
 
 #define AppName "Live Captions RU"
-#define AppVersion "2.0.0-alpha.1"
+#define AppVersion "2.0.0"
 ; VersionInfoVersion требует только цифры, поэтому отдельно
 #define AppVersionNumber "2.0.0.0"
 #define AppExe "LiveCaptionsRU.exe"

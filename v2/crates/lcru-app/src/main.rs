@@ -67,14 +67,21 @@ fn install_fonts(ctx: &egui::Context) {
             .insert(0, "roboto".into());
         any = true;
     }
-    if let Some(bytes) = read("Roboto-Bold.ttf") {
-        fonts.font_data.insert("roboto-bold".into(), egui::FontData::from_owned(bytes).into());
-        fonts.families.insert(
-            egui::FontFamily::Name("bold".into()),
-            vec!["roboto-bold".into(), "roboto".into()],
-        );
-        any = true;
-    }
+    let mut add = |name: &str, file: &str, family: &str| {
+        if let Some(bytes) = read(file) {
+            fonts.font_data.insert(name.into(), egui::FontData::from_owned(bytes).into());
+            fonts.families.insert(
+                egui::FontFamily::Name(family.into()),
+                vec![name.into(), "roboto".into()],
+            );
+            true
+        } else {
+            false
+        }
+    };
+    any |= add("roboto-bold", "Roboto-Bold.ttf", "bold");
+    any |= add("roboto-italic", "Roboto-Italic.ttf", "italic");
+    any |= add("roboto-bold-italic", "Roboto-BoldItalic.ttf", "bold-italic");
     if any {
         ctx.set_fonts(fonts);
     }

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SUPPORT_URL: &str = "https://github.com/600dr3450n/live-captions-ru";
+pub const TIP_URL: &str = "https://pay.cloudtips.ru/p/318e1bac";
 pub const APP_TITLE: &str = "Live Captions RU";
 
 /// Что пользователь попросил сделать через окно настроек.
@@ -346,8 +347,14 @@ impl SettingsUi {
         ui.label("Распознавание: TinyASR (Apache-2.0). Отрисовка: egui.");
         ui.add_space(8.0);
         ui.hyperlink_to("Исходники и релизы", SUPPORT_URL);
-        ui.add_space(8.0);
-        ui.label("Здравствуйте! Я 600D R3450N, автор этой программы.");
+        ui.add_space(12.0);
+        ui.heading("Сообщение от автора");
+        ui.label(
+            "Здравствуйте! Я 600D R3450N, автор этой программы. \
+             Она бесплатная; если она вам помогает, можно поддержать разработку.",
+        );
+        ui.add_space(6.0);
+        ui.hyperlink_to("Поддержать автора", TIP_URL);
     }
 }
 
